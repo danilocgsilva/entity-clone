@@ -18,6 +18,18 @@ Take a look to the `env.example` to be aware of what variables it is required to
 
 Although this package is designed to work *as a package*, it provides by its own a basic database management script. You can install the package with composer and take advantage of `bin/doctrine-migrations.php` script to make the first database manipulation. This file also will teach you the basics at how to call the scripts through the parent project, that is the ideal way to use this package.
 
+## Migrations for test
+
+You can run the following command to migrate database:
+```
+php bin/doctrine-migrations.php
+```
+
+To do so for testing environment, do:
+```
+php bin/doctrine-migrations.php --test
+```
+
 ## Database Configuration
 
 The package supports two ways of configuration:

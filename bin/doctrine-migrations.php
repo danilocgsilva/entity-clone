@@ -14,6 +14,11 @@ use Doctrine\Migrations\Configuration\EntityManager\ExistingEntityManager;
 use Danilocgsilva\EntityClone\EntityManagerFactory;
 use Symfony\Component\Console\Application;
 
+if (in_array('--test', $argv ?? [], true)) {
+    putenv('APP_ENV=test');
+    $_SERVER['APP_ENV'] = 'test';
+}
+
 $entityManager = EntityManagerFactory::create(
     projectRoot: __DIR__ . '/..',
     entityPaths: [__DIR__ . '/../src/Entities'],
