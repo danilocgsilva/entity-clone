@@ -20,13 +20,17 @@ use Danilocgsilva\EntityClone\Exceptions\{
 
 class Domain
 {
+    public function __construct(private PDO $pdo)
+    {
+    }
+
     /**
      * @return Field[]
      */
-    public static function getFieldsFromTable(PDO $pdo, string $tableName): array
+    public function getFieldsFromTable(string $tableName): array
     {
         $sql = "SHOW FULL COLUMNS FROM {$tableName}";
-        $sth = $pdo->prepare($sql);
+        $sth = $this->pdo->prepare($sql);
         $sth->execute();
         return array_map(fn($row) => Field::fromRow($row), $sth->fetchAll(PDO::FETCH_ASSOC));
     }
@@ -34,7 +38,7 @@ class Domain
     /**
      * @return PDO
      */
-    public static function createPdoFromDatabaseConnectionEntity(DatabaseAccess $databaseAccess): PDO
+    public function createPdoFromDatabaseConnectionEntity(DatabaseAccess $databaseAccess): PDO
     {
         $dsn = "mysql:host={$databaseAccess->getHost()};port={$databaseAccess->getPort()};dbname={$databaseAccess->getDatabaseName()}";
 
@@ -59,18 +63,11 @@ class Domain
      * @return Generator<array{success: bool, database: string, message: string}>
      * @throws Exception
      */
-    public static function syncDatabasesBetweenConnections(
-        int $sourceConnectionId,
-        int $targetConnectionId,
-        EntityManagerInterface $entityManager
-    ): Generator {
+    public function syncDatabasesBetweenConnections(Domain $targetDomain): Generator
+    {
         try {
-            $sourcePdo = self::getPdoFromDatabaseAccessId($sourceConnectionId, $entityManager);
-            $targetPdo = self::getPdoFromDatabaseAccessId($targetConnectionId, $entityManager);
-
-            $sourceDatabases = self::listDatabases($sourcePdo, true);
-
-            $targetDatabases = self::listDatabases($targetPdo, true);
+            $sourceDatabases = $this->listDatabases(true);
+            $targetDatabases = $targetDomain->listDatabases(true);
 
             $missingDatabases = array_diff($sourceDatabases, $targetDatabases);
 
@@ -83,7 +80,7 @@ class Domain
 
                 try {
                     $createSql = "CREATE DATABASE IF NOT EXISTS `$databaseName`";
-                    $targetPdo->exec($createSql);
+                    $targetDomain->pdo->exec($createSql);
                     $result['success'] = true;
                     $result['message'] = '';
                 } catch (Exception $e) {
@@ -98,7 +95,7 @@ class Domain
     }
 
 
-    public static function getPdoFromDatabaseAccessId(int $id, EntityManagerInterface $entityManager): PDO
+    public function getPdoFromDatabaseAccessId(int $id, EntityManagerInterface $entityManager): PDO
     {
         $databaseAccess = $entityManager->find(DatabaseAccess::class, $id);
         if (!$databaseAccess) {
@@ -109,7 +106,7 @@ class Domain
             throw new RuntimeException("Incomplete database access configuration for id {$id}: database host is missing at the register.");
         }
 
-        return self::createPdoFromDatabaseConnectionEntity($databaseAccess);
+        return $this->createPdoFromDatabaseConnectionEntity($databaseAccess);
     }
 
     /**
@@ -120,11 +117,11 @@ class Domain
      * @return string[]
      * @throws Exception
      */
-    public static function listDatabases(PDO $pdo, bool $ignoreSystemDatabases = false): array
+    public function listDatabases(bool $ignoreSystemDatabases = false): array
     {
         try {
             $sql = "SHOW DATABASES";
-            $stmt = $pdo->query($sql);
+            $stmt = $this->pdo->query($sql);
             $databases = $stmt->fetchAll(PDO::FETCH_COLUMN);
 
             if ($ignoreSystemDatabases) {
@@ -145,7 +142,7 @@ class Domain
         }
     }
 
-    public static function cloneRecordSecure(PDO $sourcePdo, PDO $targetPdo, string $tableName, int $id): bool
+    public function cloneRecordSecure(Domain $targetDomain, string $tableName, int $id): bool
     {
         try {
             if (empty($tableName)) {
@@ -153,7 +150,7 @@ class Domain
             }
 
             $columnsSql = "SHOW COLUMNS FROM `$tableName`";
-            $columnsStmt = $sourcePdo->query($columnsSql);
+            $columnsStmt = $this->pdo->query($columnsSql);
             $columns = $columnsStmt->fetchAll(PDO::FETCH_COLUMN);
 
             if (empty($columns)) {
@@ -161,7 +158,7 @@ class Domain
             }
 
             $selectSql = "SELECT * FROM `$tableName` WHERE id = :id LIMIT 1";
-            $selectStmt = $sourcePdo->prepare($selectSql);
+            $selectStmt = $this->pdo->prepare($selectSql);
             $selectStmt->bindParam(':id', $id, PDO::PARAM_INT);
             $selectStmt->execute();
 
@@ -175,7 +172,7 @@ class Domain
             $placeholders = implode(', ', array_fill(0, count($columnNames), '?'));
 
             $insertSql = "INSERT INTO `$tableName` (" . implode(', ', $columnNames) . ") VALUES ($placeholders)";
-            $insertStmt = $targetPdo->prepare($insertSql);
+            $insertStmt = $targetDomain->pdo->prepare($insertSql);
 
             $insertValues = [];
             foreach ($columnNames as $columnName) {
@@ -199,13 +196,13 @@ class Domain
     /**
      * @return string[]
      */
-    public static function listTables(PDO $pdo, string $databaseName): array
+    public function listTables(string $databaseName): array
     {
         try {
-            $pdo->exec("USE `$databaseName`");
+            $this->pdo->exec("USE `$databaseName`");
 
             $sql = "SHOW TABLES";
-            $stmt = $pdo->query($sql);
+            $stmt = $this->pdo->query($sql);
             $tables = $stmt->fetchAll(PDO::FETCH_COLUMN);
 
             return array_map('strval', $tables);
@@ -223,11 +220,11 @@ class Domain
      * @param string $tableName
      * @return string
      */
-    public static function getCreateTableStatement(PDO $pdo, string $tableName): string
+    public function getCreateTableStatement(string $tableName): string
     {
         try {
             $sql = "SHOW CREATE TABLE `$tableName`";
-            $stmt = $pdo->query($sql);
+            $stmt = $this->pdo->query($sql);
             $result = $stmt->fetch(PDO::FETCH_ASSOC);
 
             if ($result && isset($result['Create Table'])) {
@@ -249,10 +246,10 @@ class Domain
      * @return bool
      * @throws Exception
      */
-    public static function testPdoConnection(PDO $pdo): bool
+    public function testPdoConnection(): bool
     {
         try {
-            $pdo->query('SELECT 1');
+            $this->pdo->query('SELECT 1');
             return true;
         } catch (PDOException $e) {
             throw new Exception("PDO connection test failed: " . $e->getMessage());
@@ -261,7 +258,7 @@ class Domain
         }
     }
 
-    public static function getTableForeignKeys(PDO $pdo, string $databaseName, string $tableName): array
+    public function getTableForeignKeys(string $databaseName, string $tableName): array
     {
         $sql = "
             SELECT 
@@ -274,7 +271,7 @@ class Domain
             AND k.REFERENCED_TABLE_NAME IS NOT NULL
             ORDER BY k.ORDINAL_POSITION";
 
-        $stmt = $pdo->prepare($sql);
+        $stmt = $this->pdo->prepare($sql);
         $stmt->execute([
             ':database_name' => $databaseName,
             ':table_name' => $tableName
@@ -291,11 +288,11 @@ class Domain
      * @return Generator<array{database: string, size: float}>
      * @throws Exception
      */
-    public static function listDatabaseSizes(PDO $pdo, bool $ignoreSystemDatabases = false): Generator
+    public function listDatabaseSizes(bool $ignoreSystemDatabases = false): Generator
     {
         try {
             $sql = "SHOW DATABASES";
-            $stmt = $pdo->query($sql);
+            $stmt = $this->pdo->query($sql);
             $databases = $stmt->fetchAll(PDO::FETCH_COLUMN);
 
             if ($ignoreSystemDatabases) {
@@ -311,7 +308,7 @@ class Domain
                 $sizeSql = "SELECT ROUND(SUM(data_length + index_length) / 1024 / 1024, 2) AS size 
                             FROM information_schema.tables 
                             WHERE table_schema = ?";
-                $sizeStmt = $pdo->prepare($sizeSql);
+                $sizeStmt = $this->pdo->prepare($sizeSql);
                 $sizeStmt->execute([$database]);
                 $size = (float) $sizeStmt->fetchColumn();
 
@@ -336,31 +333,26 @@ class Domain
      * @return void
      * @throws Exception
      */
-    public static function createTableFromSource(
-        int $sourceConnectionId,
-        int $targetConnectionId,
+    public function createTableFromSource(
+        Domain $targetDomain,
         string $databaseName,
-        string $tableName,
-        EntityManagerInterface $entityManager
+        string $tableName
     ): void {
-        $sourcePdo = self::getPdoFromDatabaseAccessId($sourceConnectionId, $entityManager);
-        $targetPdo = self::getPdoFromDatabaseAccessId($targetConnectionId, $entityManager);
-
-        $targetDatabaseExists = Helpers::databaseExists($targetPdo, $databaseName);
+        $targetDatabaseExists = Helpers::databaseExists($targetDomain->pdo, $databaseName);
         if (!$targetDatabaseExists) {
             throw new MissingTargetDatabase($databaseName);
         }
 
-        $targetTableExists = Helpers::tableExists($targetPdo, $databaseName, $tableName);
+        $targetTableExists = Helpers::tableExists($targetDomain->pdo, $databaseName, $tableName);
         if ($targetTableExists) {
             throw new TargetTableAlreadyExists($tableName);
         }
 
-        $createTableStatement = self::getCreateTableStatement($sourcePdo, $tableName);
+        $createTableStatement = $this->getCreateTableStatement($tableName);
 
         $fullCreateTableStatement = "USE `{$databaseName}`;\n" . $createTableStatement;
 
-        $targetPdo->exec($fullCreateTableStatement);
+        $targetDomain->pdo->exec($fullCreateTableStatement);
     }
 
     /**
@@ -371,7 +363,7 @@ class Domain
      * @return Generator<array{table: string, size: float}>
      * @throws Exception
      */
-    public static function listTableSizes(PDO $pdo, string $databaseName): Generator
+    public function listTableSizes(string $databaseName): Generator
     {
         try {
             $sql = "
@@ -383,7 +375,7 @@ class Domain
                 GROUP BY table_name, (data_length + index_length)
             ";
 
-            $stmt = $pdo->prepare($sql);
+            $stmt = $this->pdo->prepare($sql);
             $stmt->execute([':database_name' => $databaseName]);
             $results = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
@@ -408,7 +400,7 @@ class Domain
      * @return Generator<array{table: string, count: int}>
      * @throws Exception
      */
-    public static function listTableEntryCounts(PDO $pdo, string $databaseName): Generator
+    public function listTableEntryCounts(string $databaseName): Generator
     {
         try {
             $sql = "
@@ -420,7 +412,7 @@ class Domain
                 AND table_type = 'BASE TABLE'
             ";
 
-            $stmt = $pdo->prepare($sql);
+            $stmt = $this->pdo->prepare($sql);
             $stmt->execute([':database_name' => $databaseName]);
             $results = $stmt->fetchAll(PDO::FETCH_ASSOC);
 

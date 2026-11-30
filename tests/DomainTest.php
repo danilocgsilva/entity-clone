@@ -43,7 +43,7 @@ class DomainTest extends TestCase
             ->with('SHOW FULL COLUMNS FROM users')
             ->willReturn($statement);
 
-        $fields = Domain::getFieldsFromTable($pdo, 'users');
+        $fields = (new Domain($pdo))->getFieldsFromTable('users');
 
         self::assertCount(1, $fields);
         self::assertInstanceOf(Field::class, $fields[0]);
@@ -66,7 +66,7 @@ class DomainTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('DatabaseAccess with id 42 not found');
 
-        Domain::getPdoFromDatabaseAccessId(42, $entityManager);
+        (new Domain($this->createStub(PDO::class)))->getPdoFromDatabaseAccessId(42, $entityManager);
     }
 
     public function testGetPdoFromDatabaseAccessIdRejectsMissingHost(): void
@@ -78,7 +78,7 @@ class DomainTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('database host is missing');
 
-        Domain::getPdoFromDatabaseAccessId(42, $entityManager);
+        (new Domain($this->createStub(PDO::class)))->getPdoFromDatabaseAccessId(42, $entityManager);
     }
 
     public function testListDatabasesCanFilterSystemDatabasesCaseInsensitively(): void
@@ -94,7 +94,7 @@ class DomainTest extends TestCase
             ->with('SHOW DATABASES')
             ->willReturn($statement);
 
-        self::assertSame(['app', 'Reporting'], Domain::listDatabases($pdo, true));
+        self::assertSame(['app', 'Reporting'], (new Domain($pdo))->listDatabases(true));
     }
 
     public function testListDatabasesKeepsSystemDatabasesByDefault(): void
@@ -104,7 +104,7 @@ class DomainTest extends TestCase
         $pdo = $this->createStub(PDO::class);
         $pdo->method('query')->willReturn($statement);
 
-        self::assertSame(['mysql', 'app'], Domain::listDatabases($pdo));
+        self::assertSame(['mysql', 'app'], (new Domain($pdo))->listDatabases());
     }
 
     public function testListDatabasesWrapsPdoErrors(): void
@@ -113,7 +113,7 @@ class DomainTest extends TestCase
         $pdo->method('query')->willThrowException(new PDOException('connection lost'));
 
         try {
-            Domain::listDatabases($pdo);
+            (new Domain($pdo))->listDatabases();
             self::fail('Expected database listing to fail.');
         } catch (Exception $exception) {
             self::assertSame('Failed to list databases: connection lost', $exception->getMessage());
@@ -157,7 +157,7 @@ class DomainTest extends TestCase
             ->with('INSERT INTO `users` (name, email) VALUES (?, ?)')
             ->willReturn($insertStatement);
 
-        self::assertTrue(Domain::cloneRecordSecure($source, $target, 'users', 7));
+        self::assertTrue((new Domain($source))->cloneRecordSecure(new Domain($target), 'users', 7));
     }
 
     public function testCloneRecordSecureRejectsEmptyTableName(): void
@@ -167,7 +167,7 @@ class DomainTest extends TestCase
         $this->expectException(Exception::class);
         $this->expectExceptionMessage('Error cloning record: Table name cannot be empty');
 
-        Domain::cloneRecordSecure($pdo, $pdo, '', 1);
+        (new Domain($pdo))->cloneRecordSecure(new Domain($pdo), '', 1);
     }
 
     public function testCloneRecordSecureReportsMissingRecord(): void
@@ -184,7 +184,35 @@ class DomainTest extends TestCase
         $this->expectException(Exception::class);
         $this->expectExceptionMessage('Error cloning record: Record with ID 9 not found in table users');
 
-        Domain::cloneRecordSecure($source, $target, 'users', 9);
+        (new Domain($source))->cloneRecordSecure(new Domain($target), 'users', 9);
+    }
+
+    public function testSyncDatabasesUsesInjectedSourceAndTargetConnections(): void
+    {
+        $sourceStatement = $this->createMock(PDOStatement::class);
+        $sourceStatement->expects(self::once())
+            ->method('fetchAll')
+            ->with(PDO::FETCH_COLUMN)
+            ->willReturn(['app', 'analytics']);
+        $targetStatement = $this->createMock(PDOStatement::class);
+        $targetStatement->expects(self::once())
+            ->method('fetchAll')
+            ->with(PDO::FETCH_COLUMN)
+            ->willReturn(['app']);
+        $source = $this->createMock(PDO::class);
+        $source->expects(self::once())->method('query')->with('SHOW DATABASES')->willReturn($sourceStatement);
+        $target = $this->createMock(PDO::class);
+        $target->expects(self::once())->method('query')->with('SHOW DATABASES')->willReturn($targetStatement);
+        $target->expects(self::once())
+            ->method('exec')
+            ->with('CREATE DATABASE IF NOT EXISTS `analytics`')
+            ->willReturn(0);
+
+        self::assertSame([[
+            'success' => true,
+            'database' => 'analytics',
+            'message' => '',
+        ]], iterator_to_array((new Domain($source))->syncDatabasesBetweenConnections(new Domain($target))));
     }
 
     public function testListTablesSelectsDatabaseAndReturnsTableNames(): void
@@ -198,7 +226,7 @@ class DomainTest extends TestCase
         $pdo->expects(self::once())->method('exec')->with('USE `app`')->willReturn(0);
         $pdo->expects(self::once())->method('query')->with('SHOW TABLES')->willReturn($statement);
 
-        self::assertSame(['users', 'orders'], Domain::listTables($pdo, 'app'));
+        self::assertSame(['users', 'orders'], (new Domain($pdo))->listTables('app'));
     }
 
     public function testGetCreateTableStatementAddsTerminator(): void
@@ -214,7 +242,7 @@ class DomainTest extends TestCase
             ->with('SHOW CREATE TABLE `users`')
             ->willReturn($statement);
 
-        self::assertSame("CREATE TABLE `users` (`id` int);\n", Domain::getCreateTableStatement($pdo, 'users'));
+        self::assertSame("CREATE TABLE `users` (`id` int);\n", (new Domain($pdo))->getCreateTableStatement('users'));
     }
 
     public function testGetCreateTableStatementReportsMissingDefinition(): void
@@ -227,7 +255,7 @@ class DomainTest extends TestCase
         $this->expectException(Exception::class);
         $this->expectExceptionMessage('Error retrieving CREATE TABLE statement: Could not retrieve CREATE TABLE statement for table missing');
 
-        Domain::getCreateTableStatement($pdo, 'missing');
+        (new Domain($pdo))->getCreateTableStatement('missing');
     }
 
     public function testTestPdoConnectionReturnsTrue(): void
@@ -235,7 +263,7 @@ class DomainTest extends TestCase
         $pdo = $this->createMock(PDO::class);
         $pdo->expects(self::once())->method('query')->with('SELECT 1')->willReturn($this->createStub(PDOStatement::class));
 
-        self::assertTrue(Domain::testPdoConnection($pdo));
+        self::assertTrue((new Domain($pdo))->testPdoConnection());
     }
 
     public function testTestPdoConnectionWrapsPdoErrors(): void
@@ -246,7 +274,7 @@ class DomainTest extends TestCase
         $this->expectException(Exception::class);
         $this->expectExceptionMessage('PDO connection test failed: server unavailable');
 
-        Domain::testPdoConnection($pdo);
+        (new Domain($pdo))->testPdoConnection();
     }
 
     public function testGetTableForeignKeysExecutesParameterizedQuery(): void
@@ -271,7 +299,38 @@ class DomainTest extends TestCase
             ->with(self::stringContains('k.TABLE_SCHEMA = :database_name'))
             ->willReturn($statement);
 
-        self::assertSame($foreignKeys, Domain::getTableForeignKeys($pdo, 'app', 'orders'));
+        self::assertSame($foreignKeys, (new Domain($pdo))->getTableForeignKeys('app', 'orders'));
+    }
+
+    public function testCreateTableFromSourceUsesInjectedConnections(): void
+    {
+        $databaseExistsStatement = $this->createMock(PDOStatement::class);
+        $databaseExistsStatement->expects(self::once())->method('execute')->willReturn(true);
+        $databaseExistsStatement->expects(self::once())->method('fetch')->willReturn(['SCHEMA_NAME' => 'app']);
+        $tableExistsStatement = $this->createMock(PDOStatement::class);
+        $tableExistsStatement->expects(self::once())->method('execute')->willReturn(true);
+        $tableExistsStatement->expects(self::once())->method('fetch')->willReturn(false);
+        $target = $this->createMock(PDO::class);
+        $target->expects(self::exactly(2))
+            ->method('prepare')
+            ->willReturnOnConsecutiveCalls($databaseExistsStatement, $tableExistsStatement);
+        $target->expects(self::once())
+            ->method('exec')
+            ->with("USE `app`;\nCREATE TABLE `users` (`id` int);\n")
+            ->willReturn(0);
+
+        $sourceStatement = $this->createMock(PDOStatement::class);
+        $sourceStatement->expects(self::once())
+            ->method('fetch')
+            ->with(PDO::FETCH_ASSOC)
+            ->willReturn(['Create Table' => 'CREATE TABLE `users` (`id` int)']);
+        $source = $this->createMock(PDO::class);
+        $source->expects(self::once())
+            ->method('query')
+            ->with('SHOW CREATE TABLE `users`')
+            ->willReturn($sourceStatement);
+
+        (new Domain($source))->createTableFromSource(new Domain($target), 'app', 'users');
     }
 
     public function testListDatabaseSizesSkipsSystemDatabasesAndYieldsFloatSizes(): void
@@ -288,7 +347,7 @@ class DomainTest extends TestCase
             ->with(self::stringContains('FROM information_schema.tables'))
             ->willReturn($sizeStatement);
 
-        self::assertSame([['database' => 'app', 'size' => 12.5]], iterator_to_array(Domain::listDatabaseSizes($pdo, true)));
+        self::assertSame([['database' => 'app', 'size' => 12.5]], iterator_to_array((new Domain($pdo))->listDatabaseSizes(true)));
     }
 
     public function testListTableSizesYieldsNamedRowsAsFloats(): void
@@ -314,7 +373,7 @@ class DomainTest extends TestCase
         self::assertSame([
             ['table' => 'users', 'size' => 42.5],
             ['table' => 'orders', 'size' => 0.0],
-        ], iterator_to_array(Domain::listTableSizes($pdo, 'app')));
+        ], iterator_to_array((new Domain($pdo))->listTableSizes('app')));
     }
 
     public function testListTableEntryCountsCastsCountsToIntegers(): void
@@ -331,7 +390,7 @@ class DomainTest extends TestCase
         $pdo = $this->createMock(PDO::class);
         $pdo->expects(self::once())->method('prepare')->willReturn($statement);
 
-        self::assertSame([['table' => 'users', 'count' => 23]], iterator_to_array(Domain::listTableEntryCounts($pdo, 'app')));
+        self::assertSame([['table' => 'users', 'count' => 23]], iterator_to_array((new Domain($pdo))->listTableEntryCounts('app')));
     }
 
     private function databaseAccess(string $host): DatabaseAccess
