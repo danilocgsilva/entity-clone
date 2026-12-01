@@ -177,10 +177,10 @@ class Domain
      * @param Domain $targetDomain
      * @param string $tableName
      * @param int $id
-     * @return bool
+     * @return string Warning message when source fields are omitted; empty on success
      * @throws Exception
      */
-    public function cloneRecordSecure(Domain $targetDomain, string $tableName, int $id): bool
+    public function cloneRecordSecure(Domain $targetDomain, string $tableName, int $id): string
     {
         try {
             if (empty($tableName)) {
@@ -206,11 +206,14 @@ class Domain
                 throw new Exception("Record with ID {$id} not found in table {$tableName}");
             }
 
-            $columnNames = array_diff($columns, ['id']); // Remove 'id' to let auto-increment work
-            $placeholders = implode(', ', array_fill(0, count($columnNames), '?'));
+            $targetColumnsSql = "SHOW COLUMNS FROM `$tableName`";
+            $targetColumnsStmt = $targetDomain->pdo->query($targetColumnsSql);
+            $targetColumns = $targetColumnsStmt->fetchAll(PDO::FETCH_COLUMN);
 
-            $insertSql = "INSERT INTO `$tableName` (" . implode(', ', $columnNames) . ") VALUES ($placeholders)";
-            $insertStmt = $targetDomain->pdo->prepare($insertSql);
+            $insert = $this->buildInsertStatement($tableName, $columns, $targetColumns);
+            $columnNames = $insert['columnNames'];
+            $missingColumns = $insert['missingColumns'];
+            $insertStmt = $targetDomain->pdo->prepare($insert['sql']);
 
             $insertValues = [];
             foreach ($columnNames as $columnName) {
@@ -220,7 +223,9 @@ class Domain
             $result = $insertStmt->execute($insertValues);
 
             if ($result) {
-                return true;
+                return empty($missingColumns)
+                    ? ''
+                    : 'Warning: Source fields missing from the target table were omitted: ' . implode(', ', $missingColumns);
             } else {
                 throw new Exception("Failed to insert record into target database");
             }
@@ -229,6 +234,29 @@ class Domain
         } catch (Exception $e) {
             throw new Exception("Error cloning record: " . $e->getMessage());
         }
+    }
+
+    /**
+     * @param string[] $sourceColumns
+     * @param string[] $targetColumns
+     * @return array{sql: string, columnNames: string[], missingColumns: string[]}
+     */
+    private function buildInsertStatement(string $tableName, array $sourceColumns, array $targetColumns): array
+    {
+        $sourceColumnNames = array_values(array_diff($sourceColumns, ['id']));
+        $missingColumns = array_values(array_diff($sourceColumnNames, $targetColumns));
+        $columnNames = array_values(array_intersect($sourceColumnNames, $targetColumns));
+        $placeholders = implode(', ', array_fill(0, count($columnNames), '?'));
+
+        $sql = count($columnNames) > 0
+            ? "INSERT INTO `$tableName` (" . implode(', ', $columnNames) . ") VALUES ($placeholders)"
+            : "INSERT INTO `$tableName` () VALUES ()";
+
+        return [
+            'sql' => $sql,
+            'columnNames' => $columnNames,
+            'missingColumns' => $missingColumns,
+        ];
     }
 
     /**

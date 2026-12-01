@@ -233,12 +233,70 @@ class DomainTest extends TestCase
             ->with('SELECT * FROM `users` WHERE id = :id LIMIT 1')
             ->willReturn($selectStatement);
         $target = $this->createMock(PDO::class);
+        $targetColumnsStatement = $this->createMock(PDOStatement::class);
+        $targetColumnsStatement->expects(self::once())
+            ->method('fetchAll')
+            ->with(PDO::FETCH_COLUMN)
+            ->willReturn(['id', 'name', 'email']);
+        $target->expects(self::once())
+            ->method('query')
+            ->with('SHOW COLUMNS FROM `users`')
+            ->willReturn($targetColumnsStatement);
         $target->expects(self::once())
             ->method('prepare')
             ->with('INSERT INTO `users` (name, email) VALUES (?, ?)')
             ->willReturn($insertStatement);
 
-        self::assertTrue((new Domain($source))->cloneRecordSecure(new Domain($target), 'users', 7));
+        self::assertSame('', (new Domain($source))->cloneRecordSecure(new Domain($target), 'users', 7));
+    }
+
+    public function testCloneRecordSecureOmitsFieldsMissingFromTarget(): void
+    {
+        $sourceColumnsStatement = $this->createMock(PDOStatement::class);
+        $sourceColumnsStatement->expects(self::once())
+            ->method('fetchAll')
+            ->with(PDO::FETCH_COLUMN)
+            ->willReturn(['id', 'name', 'email']);
+        $selectStatement = $this->createMock(PDOStatement::class);
+        $selectStatement->expects(self::once())
+            ->method('fetch')
+            ->with(PDO::FETCH_ASSOC)
+            ->willReturn(['id' => 7, 'name' => 'Ada', 'email' => 'ada@example.test']);
+        $insertStatement = $this->createMock(PDOStatement::class);
+        $insertStatement->expects(self::once())
+            ->method('execute')
+            ->with(['Ada'])
+            ->willReturn(true);
+
+        $source = $this->createMock(PDO::class);
+        $source->expects(self::once())
+            ->method('query')
+            ->with('SHOW COLUMNS FROM `users`')
+            ->willReturn($sourceColumnsStatement);
+        $source->expects(self::once())
+            ->method('prepare')
+            ->with('SELECT * FROM `users` WHERE id = :id LIMIT 1')
+            ->willReturn($selectStatement);
+
+        $targetColumnsStatement = $this->createMock(PDOStatement::class);
+        $targetColumnsStatement->expects(self::once())
+            ->method('fetchAll')
+            ->with(PDO::FETCH_COLUMN)
+            ->willReturn(['id', 'name', 'phone']);
+        $target = $this->createMock(PDO::class);
+        $target->expects(self::once())
+            ->method('query')
+            ->with('SHOW COLUMNS FROM `users`')
+            ->willReturn($targetColumnsStatement);
+        $target->expects(self::once())
+            ->method('prepare')
+            ->with('INSERT INTO `users` (name) VALUES (?)')
+            ->willReturn($insertStatement);
+
+        self::assertSame(
+            'Warning: Source fields missing from the target table were omitted: email',
+            (new Domain($source))->cloneRecordSecure(new Domain($target), 'users', 7)
+        );
     }
 
     public function testCloneRecordSecureRejectsEmptyTableName(): void
