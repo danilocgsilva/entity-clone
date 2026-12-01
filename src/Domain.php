@@ -36,6 +36,7 @@ class Domain
     }
 
     /**
+     * @param DatabaseAccess $databaseAccess
      * @return PDO
      */
     public function createPdoFromDatabaseConnectionEntity(DatabaseAccess $databaseAccess): PDO
@@ -57,9 +58,7 @@ class Domain
      * Compares databases between two DatabaseAccess entities and creates 
      * missing databases from the first entity in the second entity
      *
-     * @param int $sourceConnectionId
-     * @param int $targetConnectionId
-     * @param EntityManagerInterface $entityManager
+     * @param Domain $targetDomain
      * @return Generator<array{success: bool, database: string, message: string}>
      * @throws Exception
      */
@@ -94,7 +93,12 @@ class Domain
         }
     }
 
-
+    /**
+     * @param int $id
+     * @param EntityManagerInterface $entityManager
+     * @return PDO
+     * @throws RuntimeException
+     */
     public function getPdoFromDatabaseAccessId(int $id, EntityManagerInterface $entityManager): PDO
     {
         $databaseAccess = $entityManager->find(DatabaseAccess::class, $id);
@@ -140,7 +144,6 @@ class Domain
     /**
      * Lists all databases available in the MySQL server connection
      *
-     * @param PDO $pdo
      * @param bool $ignoreSystemDatabases
      * @return string[]
      * @throws Exception
@@ -169,7 +172,14 @@ class Domain
             throw new Exception("Error listing databases: " . $e->getMessage());
         }
     }
-
+    
+    /**
+     * @param Domain $targetDomain
+     * @param string $tableName
+     * @param int $id
+     * @return bool
+     * @throws Exception
+     */
     public function cloneRecordSecure(Domain $targetDomain, string $tableName, int $id): bool
     {
         try {
@@ -222,7 +232,9 @@ class Domain
     }
 
     /**
+     * @param string $databaseName
      * @return string[]
+     * @throws Exception
      */
     public function listTables(string $databaseName): array
     {
@@ -244,9 +256,9 @@ class Domain
     /**
      * Prints the SHOW CREATE TABLE statement for a given table
      *
-     * @param PDO $pdo
      * @param string $tableName
      * @return string
+     * @throws Exception
      */
     public function getCreateTableStatement(string $tableName): string
     {
@@ -270,7 +282,6 @@ class Domain
     /**
      * Tests if the PDO connection is working properly
      *
-     * @param PDO $pdo
      * @return bool
      * @throws Exception
      */
@@ -286,6 +297,11 @@ class Domain
         }
     }
 
+    /**
+     * @param string $databaseName
+     * @param string $tableName
+     * @return array
+     */
     public function getTableForeignKeys(string $databaseName, string $tableName): array
     {
         $sql = "
@@ -311,7 +327,6 @@ class Domain
     /**
      * Lists the size of all databases in the MySQL server connection
      *
-     * @param PDO $pdo
      * @param bool $ignoreSystemDatabases Whether to ignore system databases (information_schema, mysql, performance_schema, sys)
      * @return Generator<array{database: string, size: float}>
      * @throws Exception
@@ -353,11 +368,9 @@ class Domain
     /**
      * Creates a table in the target database with the same structure as the source table
      *
-     * @param int $sourceConnectionId
-     * @param int $targetConnectionId
+     * @param Domain $targetDomain
      * @param string $databaseName
      * @param string $tableName
-     * @param EntityManagerInterface $entityManager
      * @return void
      * @throws Exception
      */
@@ -386,7 +399,6 @@ class Domain
     /**
      * Lists the size of all tables in a given database
      *
-     * @param PDO $pdo
      * @param string $databaseName
      * @return Generator<array{table: string, size: float}>
      * @throws Exception
@@ -423,7 +435,6 @@ class Domain
     /**
      * Lists the number of entries (rows) in all tables of a given database
      *
-     * @param PDO $pdo
      * @param string $databaseName
      * @return Generator<array{table: string, count: int}>
      * @throws Exception
