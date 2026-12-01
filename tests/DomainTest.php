@@ -81,6 +81,87 @@ class DomainTest extends TestCase
         (new Domain($this->createStub(PDO::class)))->getPdoFromDatabaseAccessId(42, $entityManager);
     }
 
+    public function testGetEntryFromDatabaseAccessIdReturnsRowAsObject(): void
+    {
+        $expectedRow = (object) ['id' => 7, 'name' => 'Ada'];
+        $statement = $this->createMock(PDOStatement::class);
+        $statement->expects(self::once())
+            ->method('execute')
+            ->with([':id' => 7])
+            ->willReturn(true);
+        $statement->expects(self::once())
+            ->method('fetch')
+            ->with(PDO::FETCH_OBJ)
+            ->willReturn($expectedRow);
+        $pdo = $this->createMock(PDO::class);
+        $pdo->expects(self::once())
+            ->method('prepare')
+            ->with('SELECT * FROM `app``data`.`user``records` WHERE `id` = :id LIMIT 1')
+            ->willReturn($statement);
+
+        $domain = new class($pdo) extends Domain {
+            public function __construct(PDO $pdo)
+            {
+                parent::__construct($pdo);
+                $this->testPdo = $pdo;
+            }
+
+            private PDO $testPdo;
+
+            public function getPdoFromDatabaseAccessId(int $id, EntityManagerInterface $entityManager): PDO
+            {
+                return $this->testPdo;
+            }
+        };
+
+        $row = $domain->getEntryFromDatabaseAccessId(
+            42,
+            'app`data',
+            'user`records',
+            7,
+            $this->createStub(EntityManagerInterface::class)
+        );
+
+        self::assertSame($expectedRow, $row);
+    }
+
+    public function testGetEntryFromDatabaseAccessIdReportsMissingRow(): void
+    {
+        $statement = $this->createMock(PDOStatement::class);
+        $statement->expects(self::once())
+            ->method('execute')
+            ->with([':id' => 9])
+            ->willReturn(true);
+        $statement->expects(self::once())->method('fetch')->with(PDO::FETCH_OBJ)->willReturn(false);
+        $pdo = $this->createMock(PDO::class);
+        $pdo->expects(self::once())->method('prepare')->willReturn($statement);
+        $domain = new class($pdo) extends Domain {
+            public function __construct(PDO $pdo)
+            {
+                parent::__construct($pdo);
+                $this->testPdo = $pdo;
+            }
+
+            private PDO $testPdo;
+
+            public function getPdoFromDatabaseAccessId(int $id, EntityManagerInterface $entityManager): PDO
+            {
+                return $this->testPdo;
+            }
+        };
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Record with ID 9 not found in table app.users');
+
+        $domain->getEntryFromDatabaseAccessId(
+            42,
+            'app',
+            'users',
+            9,
+            $this->createStub(EntityManagerInterface::class)
+        );
+    }
+
     public function testListDatabasesCanFilterSystemDatabasesCaseInsensitively(): void
     {
         $statement = $this->createMock(PDOStatement::class);

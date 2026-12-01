@@ -109,6 +109,34 @@ class Domain
         return $this->createPdoFromDatabaseConnectionEntity($databaseAccess);
     }
 
+    public function getEntryFromDatabaseAccessId(
+        int $connectionId,
+        string $databaseName,
+        string $tableName,
+        int $entryId,
+        EntityManagerInterface $entityManager
+    ): object {
+        if ($databaseName === '' || $tableName === '') {
+            throw new RuntimeException('Database name and table name cannot be empty');
+        }
+
+        $pdo = $this->getPdoFromDatabaseAccessId($connectionId, $entityManager);
+        $quotedDatabaseName = str_replace('`', '``', $databaseName);
+        $quotedTableName = str_replace('`', '``', $tableName);
+        $sql = "SELECT * FROM `{$quotedDatabaseName}`.`{$quotedTableName}` WHERE `id` = :id LIMIT 1";
+        $statement = $pdo->prepare($sql);
+        $statement->execute([':id' => $entryId]);
+
+        $row = $statement->fetch(PDO::FETCH_OBJ);
+        if ($row === false) {
+            throw new RuntimeException(
+                "Record with ID {$entryId} not found in table {$databaseName}.{$tableName}"
+            );
+        }
+
+        return $row;
+    }
+
     /**
      * Lists all databases available in the MySQL server connection
      *
