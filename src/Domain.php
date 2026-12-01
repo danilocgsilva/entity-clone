@@ -335,6 +335,7 @@ class Domain
         $sql = "
             SELECT 
                 k.COLUMN_NAME as column_name,
+                k.REFERENCED_TABLE_SCHEMA as referenced_database_name,
                 k.REFERENCED_TABLE_NAME as referenced_table_name,
                 k.REFERENCED_COLUMN_NAME as referenced_column_name
             FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE k

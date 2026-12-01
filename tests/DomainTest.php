@@ -420,6 +420,7 @@ class DomainTest extends TestCase
     {
         $foreignKeys = [[
             'column_name' => 'owner_id',
+            'referenced_database_name' => 'users_db',
             'referenced_table_name' => 'users',
             'referenced_column_name' => 'id',
         ]];
@@ -435,7 +436,11 @@ class DomainTest extends TestCase
         $pdo = $this->createMock(PDO::class);
         $pdo->expects(self::once())
             ->method('prepare')
-            ->with(self::stringContains('k.TABLE_SCHEMA = :database_name'))
+            ->with(self::callback(
+                static fn(string $query): bool =>
+                    str_contains($query, 'k.REFERENCED_TABLE_SCHEMA as referenced_database_name')
+                    && str_contains($query, 'k.TABLE_SCHEMA = :database_name')
+            ))
             ->willReturn($statement);
 
         self::assertSame($foreignKeys, (new Domain($pdo))->getTableForeignKeys('app', 'orders'));
