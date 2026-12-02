@@ -14,6 +14,7 @@ use PDOException;
 use Danilocgsilva\EntityClone\Helpers;
 use Generator;
 use Danilocgsilva\EntityClone\Exceptions\{
+    ForeignKeyConstraintViolationException,
     MissingTargetDatabase,
     TargetTableAlreadyExists
 };
@@ -235,10 +236,29 @@ class Domain
                 throw new Exception("Failed to insert record into target database");
             }
         } catch (PDOException $e) {
+            if ($this->isMysqlForeignKeyConstraintViolation($e)) {
+                throw new ForeignKeyConstraintViolationException($e);
+            }
+
             throw new Exception("Database error: " . $e->getMessage());
         } catch (Exception $e) {
             throw new Exception("Error cloning record: " . $e->getMessage());
         }
+    }
+
+    private function isMysqlForeignKeyConstraintViolation(PDOException $exception): bool
+    {
+        if (isset($exception->errorInfo[0], $exception->errorInfo[1])
+            && $exception->errorInfo[0] === '23000'
+            && in_array((int) $exception->errorInfo[1], [1451, 1452], true)
+        ) {
+            return true;
+        }
+
+        return preg_match(
+            '/SQLSTATE\[23000\]:\s*Integrity constraint violation:\s*(?:1451|1452)\b/i',
+            $exception->getMessage()
+        ) === 1;
     }
 
     /**

@@ -7,6 +7,7 @@ namespace Danilocgsilva\EntityClone\Tests;
 use Danilocgsilva\EntityClone\Data\Field;
 use Danilocgsilva\EntityClone\Domain;
 use Danilocgsilva\EntityClone\Entities\DatabaseAccess;
+use Danilocgsilva\EntityClone\Exceptions\ForeignKeyConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
 use Exception;
 use PDO;
@@ -297,6 +298,36 @@ class DomainTest extends TestCase
             '',
             (new Domain($source))->cloneRecordSecure(new Domain($target), 'users', 7, true)
         );
+    }
+
+    public function testCloneRecordSecureThrowsCustomExceptionForMysqlForeignKeyViolation(): void
+    {
+        $columnsStatement = $this->createStub(PDOStatement::class);
+        $columnsStatement->method('fetchAll')->willReturn(['id', 'name']);
+        $selectStatement = $this->createStub(PDOStatement::class);
+        $selectStatement->method('fetch')->willReturn(['id' => 7, 'name' => 'Ada']);
+        $source = $this->createStub(PDO::class);
+        $source->method('query')->willReturn($columnsStatement);
+        $source->method('prepare')->willReturn($selectStatement);
+
+        $targetColumnsStatement = $this->createStub(PDOStatement::class);
+        $targetColumnsStatement->method('fetchAll')->willReturn(['id', 'name']);
+        $pdoException = new PDOException(
+            'SQLSTATE[23000]: Integrity constraint violation: 1452 '
+            . 'Cannot add or update a child row: a foreign key constraint fails'
+        );
+        $insertStatement = $this->createStub(PDOStatement::class);
+        $insertStatement->method('execute')->willThrowException($pdoException);
+        $target = $this->createStub(PDO::class);
+        $target->method('query')->willReturn($targetColumnsStatement);
+        $target->method('prepare')->willReturn($insertStatement);
+
+        try {
+            (new Domain($source))->cloneRecordSecure(new Domain($target), 'users', 7);
+            self::fail('Expected a foreign-key constraint violation exception.');
+        } catch (ForeignKeyConstraintViolationException $exception) {
+            self::assertSame($pdoException, $exception->getPrevious());
+        }
     }
 
     public function testCloneRecordSecureOmitsFieldsMissingFromTarget(): void
