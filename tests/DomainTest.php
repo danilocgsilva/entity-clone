@@ -300,6 +300,44 @@ class DomainTest extends TestCase
         );
     }
 
+    public function testCloneRecordSecureOverridesRequestedFieldValuesOnly(): void
+    {
+        $columnsStatement = $this->createStub(PDOStatement::class);
+        $columnsStatement->method('fetchAll')->willReturn(['id', 'name', 'action_id', 'change_type_id']);
+        $selectStatement = $this->createStub(PDOStatement::class);
+        $selectStatement->method('fetch')->willReturn([
+            'id' => 7,
+            'name' => 'Ada',
+            'action_id' => 3,
+            'change_type_id' => 1,
+        ]);
+        $source = $this->createStub(PDO::class);
+        $source->method('query')->willReturn($columnsStatement);
+        $source->method('prepare')->willReturn($selectStatement);
+
+        $targetColumnsStatement = $this->createStub(PDOStatement::class);
+        $targetColumnsStatement->method('fetchAll')->willReturn(['id', 'name', 'action_id', 'change_type_id']);
+        $insertStatement = $this->createMock(PDOStatement::class);
+        $insertStatement->expects(self::once())
+            ->method('execute')
+            ->with(['Ada', '12', '5'])
+            ->willReturn(true);
+        $target = $this->createStub(PDO::class);
+        $target->method('query')->willReturn($targetColumnsStatement);
+        $target->method('prepare')->willReturn($insertStatement);
+
+        self::assertSame(
+            '',
+            (new Domain($source))->cloneRecordSecure(
+                new Domain($target),
+                'users',
+                7,
+                false,
+                ['action_id' => '12', 'change_type_id' => '5']
+            )
+        );
+    }
+
     public function testCloneRecordSecureThrowsCustomExceptionForMysqlForeignKeyViolation(): void
     {
         $columnsStatement = $this->createStub(PDOStatement::class);

@@ -178,6 +178,7 @@ class Domain
      * @param Domain $targetDomain
      * @param string $tableName
      * @param int $id
+        * @param array<string, string> $fieldValues
      * @return string Warning message when source fields are omitted; empty on success
      * @throws Exception
      */
@@ -185,7 +186,8 @@ class Domain
         Domain $targetDomain,
         string $tableName,
         int $id,
-        bool $cloneId = false
+        bool $cloneId = false,
+        array $fieldValues = []
     ): string
     {
         try {
@@ -216,14 +218,25 @@ class Domain
             $targetColumnsStmt = $targetDomain->pdo->query($targetColumnsSql);
             $targetColumns = $targetColumnsStmt->fetchAll(PDO::FETCH_COLUMN);
 
-            $insert = $this->buildInsertStatement($tableName, $columns, $targetColumns, $cloneId);
+            foreach ($fieldValues as $field => $value) {
+                if (!in_array($field, $columns, true)) {
+                    throw new Exception("Cannot override field '{$field}' because it does not exist in the source table.");
+                }
+                if (!in_array($field, $targetColumns, true)) {
+                    throw new Exception("Cannot override field '{$field}' because it does not exist in the target table.");
+                }
+            }
+
+            $insert = $this->buildInsertStatement($tableName, $columns, $targetColumns, $cloneId, $fieldValues);
             $columnNames = $insert['columnNames'];
             $missingColumns = $insert['missingColumns'];
             $insertStmt = $targetDomain->pdo->prepare($insert['sql']);
 
             $insertValues = [];
             foreach ($columnNames as $columnName) {
-                $insertValues[] = $record[$columnName];
+                $insertValues[] = array_key_exists($columnName, $fieldValues)
+                    ? $fieldValues[$columnName]
+                    : $record[$columnName];
             }
 
             $result = $insertStmt->execute($insertValues);
@@ -270,10 +283,11 @@ class Domain
         string $tableName,
         array $sourceColumns,
         array $targetColumns,
-        bool $cloneId = false
+        bool $cloneId = false,
+        array $fieldValues = []
     ): array
     {
-        $sourceColumnNames = $cloneId
+        $sourceColumnNames = $cloneId || array_key_exists('id', $fieldValues)
             ? $sourceColumns
             : array_values(array_diff($sourceColumns, ['id']));
         $missingColumns = array_values(array_diff($sourceColumnNames, $targetColumns));
