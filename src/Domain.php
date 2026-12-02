@@ -180,7 +180,12 @@ class Domain
      * @return string Warning message when source fields are omitted; empty on success
      * @throws Exception
      */
-    public function cloneRecordSecure(Domain $targetDomain, string $tableName, int $id): string
+    public function cloneRecordSecure(
+        Domain $targetDomain,
+        string $tableName,
+        int $id,
+        bool $cloneId = false
+    ): string
     {
         try {
             if (empty($tableName)) {
@@ -210,7 +215,7 @@ class Domain
             $targetColumnsStmt = $targetDomain->pdo->query($targetColumnsSql);
             $targetColumns = $targetColumnsStmt->fetchAll(PDO::FETCH_COLUMN);
 
-            $insert = $this->buildInsertStatement($tableName, $columns, $targetColumns);
+            $insert = $this->buildInsertStatement($tableName, $columns, $targetColumns, $cloneId);
             $columnNames = $insert['columnNames'];
             $missingColumns = $insert['missingColumns'];
             $insertStmt = $targetDomain->pdo->prepare($insert['sql']);
@@ -241,9 +246,16 @@ class Domain
      * @param string[] $targetColumns
      * @return array{sql: string, columnNames: string[], missingColumns: string[]}
      */
-    private function buildInsertStatement(string $tableName, array $sourceColumns, array $targetColumns): array
+    private function buildInsertStatement(
+        string $tableName,
+        array $sourceColumns,
+        array $targetColumns,
+        bool $cloneId = false
+    ): array
     {
-        $sourceColumnNames = array_values(array_diff($sourceColumns, ['id']));
+        $sourceColumnNames = $cloneId
+            ? $sourceColumns
+            : array_values(array_diff($sourceColumns, ['id']));
         $missingColumns = array_values(array_diff($sourceColumnNames, $targetColumns));
         $columnNames = array_values(array_intersect($sourceColumnNames, $targetColumns));
         $placeholders = implode(', ', array_fill(0, count($columnNames), '?'));

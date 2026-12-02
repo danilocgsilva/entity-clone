@@ -250,6 +250,55 @@ class DomainTest extends TestCase
         self::assertSame('', (new Domain($source))->cloneRecordSecure(new Domain($target), 'users', 7));
     }
 
+    public function testCloneRecordSecureCanCopyTheIdWhenRequested(): void
+    {
+        $columnsStatement = $this->createMock(PDOStatement::class);
+        $columnsStatement->expects(self::once())
+            ->method('fetchAll')
+            ->with(PDO::FETCH_COLUMN)
+            ->willReturn(['id', 'name']);
+        $selectStatement = $this->createMock(PDOStatement::class);
+        $selectStatement->expects(self::once())
+            ->method('fetch')
+            ->with(PDO::FETCH_ASSOC)
+            ->willReturn(['id' => 7, 'name' => 'Ada']);
+        $insertStatement = $this->createMock(PDOStatement::class);
+        $insertStatement->expects(self::once())
+            ->method('execute')
+            ->with([7, 'Ada'])
+            ->willReturn(true);
+
+        $source = $this->createMock(PDO::class);
+        $source->expects(self::once())
+            ->method('query')
+            ->with('SHOW COLUMNS FROM `users`')
+            ->willReturn($columnsStatement);
+        $source->expects(self::once())
+            ->method('prepare')
+            ->with('SELECT * FROM `users` WHERE id = :id LIMIT 1')
+            ->willReturn($selectStatement);
+
+        $targetColumnsStatement = $this->createMock(PDOStatement::class);
+        $targetColumnsStatement->expects(self::once())
+            ->method('fetchAll')
+            ->with(PDO::FETCH_COLUMN)
+            ->willReturn(['id', 'name']);
+        $target = $this->createMock(PDO::class);
+        $target->expects(self::once())
+            ->method('query')
+            ->with('SHOW COLUMNS FROM `users`')
+            ->willReturn($targetColumnsStatement);
+        $target->expects(self::once())
+            ->method('prepare')
+            ->with('INSERT INTO `users` (id, name) VALUES (?, ?)')
+            ->willReturn($insertStatement);
+
+        self::assertSame(
+            '',
+            (new Domain($source))->cloneRecordSecure(new Domain($target), 'users', 7, true)
+        );
+    }
+
     public function testCloneRecordSecureOmitsFieldsMissingFromTarget(): void
     {
         $sourceColumnsStatement = $this->createMock(PDOStatement::class);
