@@ -368,6 +368,95 @@ class DomainTest extends TestCase
         }
     }
 
+    public function testCloneRecordSecureCanTemporarilyDisableForeignKeys(): void
+    {
+        $columnsStatement = $this->createStub(PDOStatement::class);
+        $columnsStatement->method('fetchAll')->willReturn(['id', 'name']);
+        $selectStatement = $this->createStub(PDOStatement::class);
+        $selectStatement->method('fetch')->willReturn(['id' => 7, 'name' => 'Ada']);
+        $source = $this->createStub(PDO::class);
+        $source->method('query')->willReturn($columnsStatement);
+        $source->method('prepare')->willReturn($selectStatement);
+
+        $targetColumnsStatement = $this->createStub(PDOStatement::class);
+        $targetColumnsStatement->method('fetchAll')->willReturn(['id', 'name']);
+        $foreignKeyChecksStatement = $this->createStub(PDOStatement::class);
+        $foreignKeyChecksStatement->method('fetchColumn')->willReturn(1);
+        $insertStatement = $this->createStub(PDOStatement::class);
+        $insertStatement->method('execute')->willReturn(true);
+        $execCalls = [];
+        $target = $this->createStub(PDO::class);
+        $target->method('query')->willReturnMap([
+            ['SHOW COLUMNS FROM `users`', $targetColumnsStatement],
+            ['SELECT @@SESSION.FOREIGN_KEY_CHECKS', $foreignKeyChecksStatement],
+        ]);
+        $target->method('prepare')->willReturn($insertStatement);
+        $target->method('exec')->willReturnCallback(static function (string $sql) use (&$execCalls): int {
+            $execCalls[] = $sql;
+            return 0;
+        });
+
+        self::assertSame(
+            '',
+            (new Domain($source))->cloneRecordSecure(
+                new Domain($target),
+                'users',
+                7,
+                disableForeignKeys: true
+            )
+        );
+        self::assertSame([
+            'SET SESSION FOREIGN_KEY_CHECKS = 0',
+            'SET SESSION FOREIGN_KEY_CHECKS = 1',
+        ], $execCalls);
+    }
+
+    public function testCloneRecordSecureRestoresForeignKeysWhenInsertFails(): void
+    {
+        $columnsStatement = $this->createStub(PDOStatement::class);
+        $columnsStatement->method('fetchAll')->willReturn(['id', 'name']);
+        $selectStatement = $this->createStub(PDOStatement::class);
+        $selectStatement->method('fetch')->willReturn(['id' => 7, 'name' => 'Ada']);
+        $source = $this->createStub(PDO::class);
+        $source->method('query')->willReturn($columnsStatement);
+        $source->method('prepare')->willReturn($selectStatement);
+
+        $targetColumnsStatement = $this->createStub(PDOStatement::class);
+        $targetColumnsStatement->method('fetchAll')->willReturn(['id', 'name']);
+        $foreignKeyChecksStatement = $this->createStub(PDOStatement::class);
+        $foreignKeyChecksStatement->method('fetchColumn')->willReturn('0');
+        $insertStatement = $this->createStub(PDOStatement::class);
+        $insertStatement->method('execute')->willThrowException(new PDOException('insert failed'));
+        $execCalls = [];
+        $target = $this->createStub(PDO::class);
+        $target->method('query')->willReturnMap([
+            ['SHOW COLUMNS FROM `users`', $targetColumnsStatement],
+            ['SELECT @@SESSION.FOREIGN_KEY_CHECKS', $foreignKeyChecksStatement],
+        ]);
+        $target->method('prepare')->willReturn($insertStatement);
+        $target->method('exec')->willReturnCallback(static function (string $sql) use (&$execCalls): int {
+            $execCalls[] = $sql;
+            return 0;
+        });
+
+        try {
+            (new Domain($source))->cloneRecordSecure(
+                new Domain($target),
+                'users',
+                7,
+                disableForeignKeys: true
+            );
+            self::fail('Expected the insert to fail.');
+        } catch (Exception $exception) {
+            self::assertSame('Database error: insert failed', $exception->getMessage());
+        }
+
+        self::assertSame([
+            'SET SESSION FOREIGN_KEY_CHECKS = 0',
+            'SET SESSION FOREIGN_KEY_CHECKS = 0',
+        ], $execCalls);
+    }
+
     public function testCloneRecordSecureOmitsFieldsMissingFromTarget(): void
     {
         $sourceColumnsStatement = $this->createMock(PDOStatement::class);

@@ -178,7 +178,8 @@ class Domain
      * @param Domain $targetDomain
      * @param string $tableName
      * @param int $id
-        * @param array<string, string> $fieldValues
+     * @param array<string, string> $fieldValues
+     * @param bool $disableForeignKeys
      * @return string Warning message when source fields are omitted; empty on success
      * @throws Exception
      */
@@ -187,7 +188,8 @@ class Domain
         string $tableName,
         int $id,
         bool $cloneId = false,
-        array $fieldValues = []
+        array $fieldValues = [],
+        bool $disableForeignKeys = false
     ): string
     {
         try {
@@ -239,7 +241,28 @@ class Domain
                     : $record[$columnName];
             }
 
-            $result = $insertStmt->execute($insertValues);
+            $foreignKeyChecks = null;
+            if ($disableForeignKeys) {
+                $foreignKeyChecksStatement = $targetDomain->pdo->query(
+                    'SELECT @@SESSION.FOREIGN_KEY_CHECKS'
+                );
+                $foreignKeyChecks = $foreignKeyChecksStatement->fetchColumn();
+                if (!in_array($foreignKeyChecks, [0, 1, '0', '1'], true)) {
+                    throw new Exception('Unable to determine the target connection foreign-key setting.');
+                }
+
+                $targetDomain->pdo->exec('SET SESSION FOREIGN_KEY_CHECKS = 0');
+            }
+
+            try {
+                $result = $insertStmt->execute($insertValues);
+            } finally {
+                if ($disableForeignKeys) {
+                    $targetDomain->pdo->exec(
+                        'SET SESSION FOREIGN_KEY_CHECKS = ' . (int) $foreignKeyChecks
+                    );
+                }
+            }
 
             if ($result) {
                 return empty($missingColumns)

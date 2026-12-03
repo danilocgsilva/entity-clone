@@ -66,3 +66,16 @@ $entityManager = EntityManagerFactory::create(
     config: $config
 );
 ```
+
+## Cloning records
+
+`Domain::cloneRecordSecure()` keeps foreign-key checks enabled by default. To temporarily disable them for the target connection during the insert, pass `disableForeignKeys: true`; the connection's previous setting is restored afterward, including when the insert fails:
+
+```php
+$sourceDomain->cloneRecordSecure(
+    $targetDomain,
+    'users',
+    7,
+    disableForeignKeys: true
+);
+```
